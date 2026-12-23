@@ -1,0 +1,2 @@
+# Join people who commit under different names or e-mail addresses.
+# One person per line:   Main Name = other name, other@example.com

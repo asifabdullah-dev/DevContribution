@@ -1,0 +1,27 @@
+{
+  // VS Code must be started with "Run as administrator", because DevContribution runs only as administrator.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "DevContribution: window",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/dev_contribution.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "DevContribution: report for a repository",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/dev_contribution.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "args": ["${input:repository}", "--branch=${input:branch}"]
+    }
+  ],
+  "inputs": [
+    { "id": "repository", "type": "promptString", "description": "owner/repository, a GitHub link, or a local folder" },
+    { "id": "branch", "type": "promptString", "description": "Branch", "default": "main" }
+  ]
+}

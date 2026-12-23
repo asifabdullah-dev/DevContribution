@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevContribution</title>
+<style>
+:root { color-scheme: light; --page:#f6f6f5; --surface:#ffffff; --text:#191919; --muted:#666666; --line:#e4e4e2; --bar:#257de0; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --page:#111111; --surface:#191919; --text:#efefef; --muted:#9c9c9c; --line:#333333; --bar:#338ced; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--page); color:var(--text); font:15px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:32px 20px 56px; }
+h1 { font-size:26px; line-height:1.25; margin:0; overflow-wrap:anywhere; }
+h2 { font-size:18px; margin:0; }
+h3 { font-size:16px; margin:0; overflow-wrap:anywhere; }
+p { margin:4px 0 0; }
+.muted { color:var(--muted); }
+section { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:20px; margin-top:20px; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:16px; }
+.tiles b { display:block; font-size:28px; font-weight:600; line-height:1.2; }
+.head { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-bottom:14px; }
+.switch { display:flex; flex-wrap:wrap; gap:6px; }
+button { font:inherit; font-size:14px; color:var(--text); background:none; border:1px solid var(--line); border-radius:6px; padding:4px 12px; cursor:pointer; }
+button[aria-pressed=true] { background:var(--text); color:var(--surface); border-color:var(--text); }
+button:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--bar); outline-offset:2px; }
+.row { display:grid; grid-template-columns:minmax(90px, 190px) 1fr; gap:12px; align-items:center; padding:5px 0; }
+.row > span { overflow-wrap:anywhere; }
+.track { display:flex; align-items:center; gap:8px; padding-right:64px; }
+.fill { height:18px; min-width:1px; background:var(--bar); border-radius:0 4px 4px 0; }
+.track span { font-variant-numeric:tabular-nums; margin-right:-64px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(310px, 1fr)); gap:16px; margin-top:14px; }
+.card { border:1px solid var(--line); border-radius:8px; padding:16px; min-width:0; }
+.card dl { display:grid; grid-template-columns:auto 1fr; gap:2px 14px; margin:12px 0 0; font-size:14px; }
+.card dt { color:var(--muted); } .card dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.small { font-size:13px; overflow-wrap:anywhere; }
+svg { display:block; width:100%; height:auto; margin-top:12px; }
+svg text { fill:var(--muted); font-size:12px; } svg line { stroke:var(--line); }
+svg .bar { fill:var(--bar); } svg .hit { fill:transparent; } svg .hit:hover { fill:var(--text); fill-opacity:.07; }
+.scroll { overflow-x:auto; }
+table { border-collapse:collapse; width:100%; font-size:14px; }
+th, td { text-align:right; padding:7px 10px; border-bottom:1px solid var(--line); white-space:nowrap; font-variant-numeric:tabular-nums; }
+th:first-child, td:first-child { text-align:left; padding-left:0; } th { color:var(--muted); font-weight:600; }
+#tip { position:fixed; pointer-events:none; background:var(--text); color:var(--surface); padding:6px 10px; border-radius:6px; font-size:13px; white-space:pre-line; max-width:280px; z-index:5; }
+.print { display:none; }
+@page { size:A4; margin:12mm 12mm 16mm; @bottom-left { content:"DevContribution"; font:8pt "Segoe UI", sans-serif; color:#666; } @bottom-right { content:"Page " counter(page) " of " counter(pages); font:8pt "Segoe UI", sans-serif; color:#666; } }
+@media print {
+  :root { color-scheme:light; --page:#ffffff; --surface:#ffffff; --text:#191919; --muted:#666666; --line:#e4e4e2; --bar:#257de0; }
+  * { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+  body { font-size:12px; } main { max-width:none; padding:0; }
+  h1 { font-size:22px; } h2 { font-size:15px; break-after:avoid; } h3 { font-size:14px; }
+  section { padding:14px; margin-top:12px; }
+  .screen, .switch, #tip { display:none; }
+  .print { display:grid; grid-template-columns:1fr 1fr; gap:14px 28px; }
+  .print > div, .card, .tiles, tr, #team { break-inside:avoid; }
+  .print .row { grid-template-columns:110px 1fr; padding:2px 0; } .print .fill { height:11px; }
+  .print .track { padding-right:46px; } .print .track span { margin-right:-46px; }
+  .tiles { grid-template-columns:repeat(3, 1fr); gap:10px; } .tiles b { font-size:21px; }
+  .cards { grid-template-columns:1fr 1fr; gap:12px; } .card { padding:12px; } .card dl { font-size:11.5px; }
+  .small { font-size:11px; } .scroll { overflow:visible; }
+  table { font-size:9.5px; } th, td { padding:4px 4px; } th { white-space:normal; vertical-align:bottom; }
+  thead { display:table-header-group; }
+}
+.brand { display:flex; align-items:center; gap:12px; margin-bottom:20px; }
+.brand svg { width:44px; height:44px; margin:0; padding:9px; border:1px solid var(--line); border-radius:10px; background:var(--surface); fill:none; stroke:var(--text); stroke-width:2; stroke-linecap:round; }
+.brand svg path { stroke:var(--text); }
+.brand b { font-size:18px; line-height:1.2; display:block; }
+.tagline { font-style:italic; margin-bottom:10px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v12M18 9a9 9 0 0 1-9 9"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>
+      <div><b>DevContribution</b><span class="muted">GitHub Developer Contribution Analytics</span></div>
+    </div>
+    <h1 id="title"></h1><p class="muted" id="period"></p></header>
+  <section class="tiles" id="tiles"></section>
+  <section>
+    <div class="head"><h2>Share by developer</h2><div class="switch" id="switch" role="group" aria-label="Measure"></div></div>
+    <div id="share" class="screen"></div>
+    <div id="shareAll" class="print"></div>
+  </section>
+  <section><h2>Commits per month, whole team</h2><div id="team"></div></section>
+  <section>
+    <h2>Each developer</h2>
+    <p class="muted">Charts show commits per month. They all use the same scale, so heights can be compared.</p>
+    <div class="cards" id="cards"></div>
+    <p class="muted" id="more"></p>
+  </section>
+  <section><h2>All numbers</h2><div class="scroll"><table id="table"></table></div></section>
+  <section class="muted small" id="notes"><p class="tagline">Every Commit Counts. Every Contribution Matters.</p></section>
+</main>
+<div id="tip" hidden></div>
+<script>
+const D = /*DATA*/null;
+const $ = id => document.getElementById(id);
+const num = n => n.toLocaleString("en-US");
+const short = n => n < 10000 ? num(n) : n.toLocaleString("en-US", {notation:"compact", maximumFractionDigits:1});
+const pct = n => (n > 0 && n < 0.1 ? "<0.1" : n.toFixed(1)) + "%";
+const day = s => new Date(s + "T00:00").toLocaleDateString("en-GB", {day:"numeric", month:"short", year:"numeric"});
+const month = s => new Date(s + "-01T00:00").toLocaleDateString("en-GB", {month:"short", year:"numeric"});
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function svg(tag, attrs, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+const tip = $("tip");
+function hint(e, text) {
+  const at = (x, y) => {
+    tip.textContent = text; tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(x + 12, innerWidth - tip.offsetWidth - 8)) + "px";
+    tip.style.top = Math.max(8, y - tip.offsetHeight - 10) + "px";
+  };
+  e.addEventListener("mousemove", v => at(v.clientX, v.clientY));
+  e.addEventListener("mouseleave", () => tip.hidden = true);
+  e.addEventListener("focus", () => { const r = e.getBoundingClientRect(); at(r.left, r.top); });
+  e.addEventListener("blur", () => tip.hidden = true);
+}
+function niceTop(max) {
+  const step = 10 ** Math.floor(Math.log10(Math.max(max, 1)));
+  for (const m of [1, 2, 4, 5, 10]) if (m * step >= max) return Math.max(2, m * step);
+}
+function columns(counts, top, W, H, who) {
+  const left = 38, bottom = 22, up = 8, plot = H - bottom - up, band = (W - left) / D.months.length;
+  const total = D.months.reduce((s, m) => s + (counts[m] || 0), 0);
+  const s = svg("svg", {viewBox:`0 0 ${W} ${H}`, role:"img", "aria-label":`Commits per month, ${who}: ${total} in total`});
+  for (const v of [0, top / 2, top]) {
+    const y = up + plot * (1 - v / top);
+    s.append(svg("line", {x1:left, x2:W, y1:y, y2:y}), svg("text", {x:left - 6, y:y + 4, "text-anchor":"end"}, short(v)));
+  }
+  D.months.forEach((m, i) => {
+    const n = counts[m] || 0, w = Math.max(1, Math.min(24, band - 2)), h = plot * n / top, x = left + i * band + (band - w) / 2, y = up + plot - h;
+    const r = Math.min(4, w / 2, h);
+    if (n) s.append(svg("path", {class:"bar", d:`M${x} ${y + h}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h}Z`}));
+    const hit = svg("rect", {class:"hit", x:left + i * band, y:up, width:band, height:plot});
+    hint(hit, `${month(m)}\n${num(n)} commit${n === 1 ? "" : "s"}`);
+    s.append(hit);
+  });
+  s.append(svg("text", {x:left, y:H - 4}, month(D.months[0])));
+  if (D.months.length > 1) s.append(svg("text", {x:W, y:H - 4, "text-anchor":"end"}, month(D.months.at(-1))));
+  return s;
+}
+
+const T = D.total, devs = D.developers;
+$("title").textContent = D.repo;
+document.title = D.repo + " - DevContribution";
+$("period").textContent = `${day(D.first)} to ${day(D.last)}, branch "${D.branch}". Created ${D.created}.`;
+for (const [label, value] of [["Commits", T.commits], ["Lines added", T.added], ["Lines deleted", T.deleted], ["Lines modified", T.modified], ["Lines existing now", T.existing], ["Developers", devs.length]]) {
+  const t = el("div", label, "muted"), b = el("b", num(value)); b.style.color = "var(--text)";
+  t.append(b); t.title = num(value); $("tiles").append(t);
+}
+
+const measures = [["commits", "Commits"], ["modified", "Lines modified"], ["added", "Lines added"], ["deleted", "Lines deleted"]];
+if (D.byDeveloper) measures.push(["existing", "Lines existing now"]);
+function bars(key, label) {
+  const rows = [...devs].sort((a, b) => b[key] - a[key]), max = rows[0][key + "Pct"] || 1;
+  return rows.map(d => {
+    const row = el("div", null, "row"), track = el("div", null, "track"), fill = el("div", null, "fill");
+    fill.style.width = 100 * d[key + "Pct"] / max + "%";
+    track.append(fill, el("span", pct(d[key + "Pct"])));
+    row.append(el("span", d.name), track); row.tabIndex = 0;
+    hint(row, `${d.name}\n${num(d[key])} ${label.toLowerCase()}, ${pct(d[key + "Pct"])}`);
+    return row;
+  });
+}
+function share(key, label) {
+  [...$("switch").children].forEach(b => b.setAttribute("aria-pressed", b.textContent === label));
+  $("share").replaceChildren(...bars(key, label));
+}
+for (const [key, label] of measures) { const box = el("div"); box.append(el("h3", label), ...bars(key, label)); $("shareAll").append(box); }
+for (const [key, label] of measures) { const b = el("button", label); b.onclick = () => share(key, label); $("switch").append(b); }
+share("commits", "Commits");
+
+const team = {};
+for (const d of devs) for (const m in d.months) team[m] = (team[m] || 0) + d.months[m];
+$("team").append(columns(team, niceTop(Math.max(0, ...Object.values(team))), innerWidth < 640 ? 420 : 1040, 220, "whole team"));
+
+const LIMIT = 30, cardTop = niceTop(Math.max(0, ...devs.flatMap(d => Object.values(d.months))));
+for (const d of devs.slice(0, LIMIT)) {
+  const c = el("div", null, "card"), dl = el("dl");
+  const others = d.names.filter(n => n !== d.name);
+  c.append(el("h3", d.name), el("p", d.emails.join(", ") + (others.length ? ` (also ${others.join(", ")})` : ""), "muted small"));
+  for (const [k, v] of [
+    ["Commits", `${num(d.commits)} (${pct(d.commitsPct)})`], ["Lines added", num(d.added)], ["Lines deleted", num(d.deleted)],
+    ["Lines modified", `${num(d.modified)} (${pct(d.modifiedPct)})`], ["Net lines", num(d.net)],
+    ...(D.byDeveloper ? [["Lines existing now", `${num(d.existing)} (${pct(d.existingPct)})`]] : []), ["Active days", num(d.days)],
+    ["First commit", day(d.first)], ["Last commit", day(d.last)],
+    ["Mostly in", d.areas.map(a => a[0]).join(", ") || "none"]]) dl.append(el("dt", k), el("dd", v));
+  c.append(dl, columns(d.months, cardTop, 320, 120, d.name));
+  $("cards").append(c);
+}
+if (devs.length > LIMIT) $("more").textContent = `The ${LIMIT} developers with the most commits are shown here. The table below has everyone.`;
+
+const head = el("tr");
+for (const h of ["Developer", "Commits", "Commits %", "Merges", "Added", "Deleted", "Modified", "Modified %", "Net lines", ...(D.byDeveloper ? ["Existing now", "Existing %"] : []), "Active days"]) head.append(el("th", h));
+const thead = el("thead"), tbody = el("tbody"); thead.append(head);
+for (const d of devs) {
+  const tr = el("tr");
+  for (const v of [d.name, num(d.commits), pct(d.commitsPct), num(d.merges), num(d.added), num(d.deleted), num(d.modified), pct(d.modifiedPct), num(d.net), ...(D.byDeveloper ? [num(d.existing), pct(d.existingPct)] : []), num(d.days)]) tr.append(el("td", v));
+  tbody.append(tr);
+}
+$("table").append(thead, tbody);
+
+for (const text of [
+  "Lines modified is lines added plus lines deleted. Binary files have no line count.",
+  "Lines existing now is counted from the files in the newest commit of this branch. It can differ from added minus deleted, because the same change can reach the branch in more than one commit and merges can change lines too.",
+  "Net lines is added minus deleted. For a developer it is not the number of their lines that still exist.",
+  ...(D.byDeveloper ? ["A developer's existing lines are the lines they were the last to write or change. Reformatting a line also counts as changing it."] : []),
+  `Merge commits (${num(T.merges)}) are not in the commit or line totals.`,
+  D.skipGenerated ? `Generated files such as migrations, lock files and build output are left out: ${num(D.skipped)} modified lines.` : "Generated files such as migrations and lock files are included.",
+  "Names that share an e-mail address, or addresses that share a name, are counted as one developer. Use aliases.txt to join others.",
+  "Commit and line counts show activity. They do not measure the quality or difficulty of the work."
+]) $("notes").append(el("p", text));
+</script>
+</body>
+</html>
