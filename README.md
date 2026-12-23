@@ -4,6 +4,10 @@ GitHub Developer Contribution Analytics
 
 *Every Commit Counts. Every Contribution Matters.*
 
+![Report with total commits, lines and each developer's share](screenshots/report.png)
+
+*Top of the report for the public repository [octokit/request-action](https://github.com/octokit/request-action).*
+
 ## Core features
 
 - Developer-wise commit statistics
@@ -12,6 +16,10 @@ GitHub Developer Contribution Analytics
 - Repository-wide analytics
 - Developer activity comparison
 - CSV, Excel and PDF reports
+
+## The app
+
+![DevContribution window](screenshots/window.png)
 
 ## Run
 
