@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>DevContribution</title>
+<style>
+:root { color-scheme:light dark; --page:#f6f6f5; --surface:#ffffff; --text:#191919; --muted:#666666; --line:#c9c9c6; }
+@media (prefers-color-scheme: dark) { :root { --page:#111111; --surface:#191919; --text:#efefef; --muted:#9c9c9c; --line:#444444; } }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; display:grid; place-items:center; padding:20px; background:var(--page); color:var(--text); font:16px/1.5 "Segoe UI", system-ui, sans-serif; }
+form { width:100%; max-width:380px; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:28px; }
+svg { width:40px; height:40px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+h1 { font-size:22px; margin:8px 0 0; } p { margin:0; color:var(--muted); }
+label { display:block; margin:20px 0 6px; }
+input, button { width:100%; font:inherit; padding:10px 12px; border-radius:6px; border:1px solid var(--line); }
+input { background:var(--page); color:var(--text); }
+button { margin-top:12px; background:var(--text); color:var(--surface); cursor:pointer; } button:disabled { opacity:.6; cursor:default; }
+#message { min-height:24px; margin-top:12px; color:var(--text); }
+</style>
+</head>
+<body>
+<form id="form">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v12M18 9a9 9 0 0 1-9 9"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>
+  <h1>DevContribution</h1>
+  <p>This report is protected.</p>
+  <label for="password">Password</label>
+  <input id="password" type="password" autocomplete="current-password" required autofocus>
+  <button id="open">Open report</button>
+  <p id="message" role="alert"></p>
+</form>
+<script>
+(() => {  // kept apart, so that nothing here clashes with the report's own script
+  const box = /*BOX*/null;
+  const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  const get = id => document.getElementById(id);
+  get("form").addEventListener("submit", async event => {
+    event.preventDefault();
+    get("open").disabled = true;
+    get("message").textContent = "Opening...";
+    let page;
+    try {
+      const typed = new TextEncoder().encode(get("password").value.trim().normalize("NFC"));
+      const base = await crypto.subtle.importKey("raw", typed, "PBKDF2", false, ["deriveKey"]);
+      const key = await crypto.subtle.deriveKey({name:"PBKDF2", hash:"SHA-256", salt:bytes(box.salt), iterations:box.rounds},
+        base, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+      page = new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM", iv:bytes(box.iv)}, key, bytes(box.data)));
+    } catch (error) {
+      get("message").textContent = window.crypto && crypto.subtle ? "That password is not right." : "Open this page through an https:// address.";
+      get("open").disabled = false;
+      get("password").select();
+      return;
+    }
+    document.open(); document.write(page); document.close();
+  });
+})();
+</script>
+</body>
+</html>

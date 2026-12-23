@@ -16,6 +16,7 @@ GitHub Developer Contribution Analytics
 - Repository-wide analytics
 - Developer activity comparison
 - CSV, Excel and PDF reports
+- Password-protected web page of a report (AES-256, opened in the browser), uploaded to GitHub Pages
 
 ## The app
 
@@ -26,7 +27,7 @@ GitHub Developer Contribution Analytics
 Needs Windows, Python 3.9+ and Git. It runs only as administrator.
 
 - **Window:** double-click `DevContribution.bat`.
-- **Administrator terminal:** `py dev_contribution.py owner/repository [--branch NAME] [--include-generated] [--existing-by-developer] [--out FOLDER]`
+- **Administrator terminal:** `py dev_contribution.py owner/repository [--branch NAME] [--include-generated] [--existing-by-developer] [--protect] [--out FOLDER]`
 
 Reports are saved in `DevContribution_Reports`, beside this folder. The PDF is made with Microsoft Edge or
 Google Chrome and is named `{repo}_{date and time}_Report.pdf`. To join people who commit under several

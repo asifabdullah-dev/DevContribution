@@ -3,7 +3,7 @@ DevContribution - GitHub Developer Contribution Analytics
 Every Commit Counts. Every Contribution Matters.
 
 Window:        python dev_contribution.py
-Command line:  python dev_contribution.py owner/repo [--branch NAME] [--include-generated] [--existing-by-developer] [--out FOLDER]
+Command line:  python dev_contribution.py owner/repo [--branch NAME] [--include-generated] [--existing-by-developer] [--protect] [--out FOLDER]
 
 Needs Python 3.9+ and Git. No pip packages.
 
@@ -19,10 +19,12 @@ The repository is downloaded to a temporary folder, which is deleted when the re
 import argparse
 import base64
 import csv
+import hashlib
 import json
 import os
 import queue
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -30,6 +32,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import webbrowser
 import zipfile
 from collections import Counter, defaultdict
@@ -170,10 +173,10 @@ class Git:
                 raise AuthError(message)
             raise ReportError("Git could not download the repository:\n" + message)
 
-    def lines(self, args):
+    def lines(self, args, env=None):
         """Yield output lines one by one, so that a big history does not fill the memory."""
         with tempfile.TemporaryFile() as errors:
-            process = self._start(args, stdout=subprocess.PIPE, stderr=errors)
+            process = self._start(args, env, stdout=subprocess.PIPE, stderr=errors)
             with process.stdout:
                 for raw in process.stdout:
                     yield raw.decode("utf-8", "replace").rstrip("\r\n")
@@ -531,6 +534,140 @@ def make_pdf(report, pdf):
     return False
 
 
+SETTINGS = HERE / "settings.json"
+PROTECTED_MARK = "<p>This report is protected.</p>"  # how to recognise our own page
+MIN_PASSWORD = 12  # the page is public, so anyone can keep guessing: short passwords would be found
+
+
+def new_password():
+    letters = "abcdefghjkmnpqrstuvwxyz23456789"  # without look-alikes such as l and 1
+    return "-".join("".join(secrets.choice(letters) for _ in range(5)) for _ in range(4))
+
+
+def encrypt(key, nonce, text):
+    """AES-256-GCM by Windows itself (CNG), so that no Python package is needed. Returns data + tag."""
+    if os.name != "nt":
+        raise ReportError("The protected page can only be made on Windows.")
+    import ctypes
+    from ctypes import wintypes
+
+    class Mode(ctypes.Structure):  # BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO
+        _fields_ = [("cbSize", wintypes.ULONG), ("dwInfoVersion", wintypes.ULONG),
+                    ("pbNonce", ctypes.c_void_p), ("cbNonce", wintypes.ULONG),
+                    ("pbAuthData", ctypes.c_void_p), ("cbAuthData", wintypes.ULONG),
+                    ("pbTag", ctypes.c_void_p), ("cbTag", wintypes.ULONG),
+                    ("pbMacContext", ctypes.c_void_p), ("cbMacContext", wintypes.ULONG),
+                    ("cbAAD", wintypes.ULONG), ("cbData", ctypes.c_ulonglong), ("dwFlags", wintypes.ULONG)]
+
+    def check(status):
+        if status:
+            raise ReportError(f"Windows could not encrypt the page (0x{status & 0xFFFFFFFF:08X}).")
+    dll, pointer = ctypes.WinDLL("bcrypt"), ctypes.c_void_p
+    ulong = wintypes.ULONG
+    dll.BCryptOpenAlgorithmProvider.argtypes = [pointer, wintypes.LPCWSTR, wintypes.LPCWSTR, ulong]
+    dll.BCryptSetProperty.argtypes = [pointer, wintypes.LPCWSTR, pointer, ulong, ulong]
+    dll.BCryptGenerateSymmetricKey.argtypes = [pointer, pointer, pointer, ulong, pointer, ulong, ulong]
+    dll.BCryptEncrypt.argtypes = [pointer, pointer, ulong, pointer, pointer, ulong, pointer, ulong, pointer, ulong]
+    dll.BCryptDestroyKey.argtypes = [pointer]
+    dll.BCryptCloseAlgorithmProvider.argtypes = [pointer, ulong]
+    algorithm, handle, written = pointer(), pointer(), ulong()
+    check(dll.BCryptOpenAlgorithmProvider(ctypes.byref(algorithm), "AES", None, 0))
+    try:
+        chaining = ctypes.create_unicode_buffer("ChainingModeGCM")
+        check(dll.BCryptSetProperty(algorithm, "ChainingMode", chaining, ctypes.sizeof(chaining), 0))
+        check(dll.BCryptGenerateSymmetricKey(algorithm, ctypes.byref(handle), None, 0, key, len(key), 0))
+        try:
+            nonce_buffer, tag = ctypes.create_string_buffer(nonce, len(nonce)), ctypes.create_string_buffer(16)
+            output = ctypes.create_string_buffer(len(text))
+            mode = Mode(cbSize=ctypes.sizeof(Mode), dwInfoVersion=1, pbNonce=ctypes.addressof(nonce_buffer),
+                        cbNonce=len(nonce), pbTag=ctypes.addressof(tag), cbTag=16)
+            check(dll.BCryptEncrypt(handle, text, len(text), ctypes.byref(mode), None, 0, output, len(text),
+                                    ctypes.byref(written), 0))
+            return output.raw + tag.raw
+        finally:
+            dll.BCryptDestroyKey(handle)
+    finally:
+        dll.BCryptCloseAlgorithmProvider(algorithm, 0)
+
+
+def protect(report, password):
+    """Encrypt report.html into Protected_Page/index.html, which is safe to put on a public website."""
+    password = unicodedata.normalize("NFC", password.strip())
+    if len(password) < MIN_PASSWORD:
+        raise ReportError(f"Use a password of at least {MIN_PASSWORD} characters.")
+    salt, nonce, rounds = secrets.token_bytes(16), secrets.token_bytes(12), 600_000
+    key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, rounds, 32)
+    box = {"rounds": rounds}
+    for name, value in (("salt", salt), ("iv", nonce), ("data", encrypt(key, nonce, report.read_bytes()))):
+        box[name] = base64.b64encode(value).decode()
+    page = report.parent / "Protected_Page" / "index.html"
+    page.parent.mkdir(exist_ok=True)
+    template = (HERE / "protected_template.html").read_text(encoding="utf-8")
+    page.write_text(template.replace("/*BOX*/null", json.dumps(box)), encoding="utf-8")
+    return page
+
+
+def load_settings():
+    try:
+        return json.loads(SETTINGS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def publish_target(text):
+    """Return (upload address, owner, website address) for a GitHub repository."""
+    source, path, is_local = parse_repo(text)
+    if is_local or not source.startswith("https://github.com/"):
+        raise ReportError("The page can only be uploaded to a GitHub repository, for example owner/repository.")
+    owner, name = path.split("/")
+    site = f"https://{owner.lower()}.github.io/"
+    return source, owner, site if name.lower() == site[8:-1] else f"{site}{name}/"
+
+
+def publish(git, page, address, owner):
+    """Put the protected page into the repository as index.html. Its other files are left alone.
+
+    GitHub decides who may do this: only the owner and collaborators with write access.
+    """
+    accounts = []
+    try:
+        accounts = [a.strip().lower() for a in git.lines(["credential-manager", "github", "list"])]
+    except ReportError:
+        pass  # another sign-in helper: git asks by itself
+    if owner.lower() in accounts:  # with several accounts signed in, the owner's is the right one
+        address = address.replace("https://", f"https://{owner}@", 1)
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    work = tempfile.mkdtemp(prefix="repo-report-web-")
+    site = Path(work) / "site"
+
+    def run(*args):
+        return list(git.lines(["-C", str(site), *args], env))
+    try:
+        git.progress("Connecting to GitHub... sign in if a popup appears.")
+        list(git.lines(["clone", "--quiet", "--depth", "1", "--", address, str(site)], env))
+        target = site / "index.html"
+        if target.exists() and PROTECTED_MARK not in target.read_text(encoding="utf-8", errors="replace"):
+            raise ReportError("That repository already has another index.html, so nothing was uploaded.")
+        if not git.answer("-C", str(site), "rev-parse", "--verify", "--quiet", "HEAD"):
+            run("symbolic-ref", "HEAD", "refs/heads/main")  # an empty repository
+        shutil.copyfile(page, target)
+        git.progress("Uploading the protected page...")
+        run("-c", "core.autocrlf=false", "add", "--", "index.html")
+        # The commit is public, so it must not show the e-mail address of whoever uploads.
+        run("-c", "user.name=DevContribution", "-c", "user.email=noreply@devcontribution.invalid",
+            "commit", "--quiet", "-m", "Update report")
+        run("push", "--quiet", "origin", "HEAD")
+    except ReportError as error:
+        if re.search(r"denied|\b40[13]\b|not found|authentication|could not read|cancel", str(error), re.I):
+            who = re.search(r"denied to ([\w-]+)", str(error))
+            raise AuthError((f"The GitHub account '{who.group(1)}' has" if who else "Check the repository name. If it is right, you have") +
+                            " no permission to upload to this repository.\n\nSign in with an account that has write "
+                            f"access, or ask {owner} to add you: Settings > Collaborators > Add people.") from None
+        raise
+    finally:
+        remove_folder(work)
+
+
 def remove_folder(folder):
     for base, _, files in os.walk(folder):  # git marks its files read-only, which blocks deletion on Windows
         for file in files:
@@ -658,7 +795,8 @@ def run_window():
                           command=lambda: webbrowser.open(pdf_of(state["report"]).as_uri()))
     where = ttk.Button(buttons, text="Open folder (Excel, CSV)", state="disabled",
                        command=lambda: webbrowser.open(state["report"].parent.as_uri()))
-    for i, button in enumerate((create, cancel, show, show_pdf, where)):
+    web = ttk.Button(buttons, text="Protected page...", state="disabled", command=lambda: protect_popup())
+    for i, button in enumerate((create, cancel, show, show_pdf, where, web)):
         button.grid(row=0, column=i, padx=(0, 8))
     bar = ttk.Progressbar(frame, mode="indeterminate")
     bar.grid(row=7, column=0, columnspan=2, sticky="ew")
@@ -692,6 +830,67 @@ def run_window():
         root.wait_window(window)
         return result["token"]
 
+    def upload(page, address, owner, link):
+        state["git"] = git = Git(lambda text: events.put(("status", text)))
+        busy(True)
+
+        def work():
+            try:
+                publish(git, page, address, owner)
+                events.put(("uploaded", link))
+            except Cancelled:
+                events.put(("stopped", None))
+            except Exception as error:  # shown, not swallowed
+                events.put(("not uploaded", f"The protected page is saved on this computer, but was not uploaded.\n\n"
+                                            f"{error}\n\n{page}"))
+        threading.Thread(target=work, daemon=True).start()
+
+    def protect_popup():
+        window, value = tk.Toplevel(root), tk.StringVar(value=new_password())
+        target = tk.StringVar(value=load_settings().get("publish_repo", ""))
+        window.title("Protected web page")
+        window.resizable(False, False)
+        window.transient(root)
+        box = ttk.Frame(window, padding=20)
+        box.grid()
+        ttk.Label(box, wraplength=440, text="This makes an encrypted copy of the HTML report and uploads it to the "
+                  "GitHub repository below. You need write access to that repository. Only people with the password can read it.\n\nKeep the password somewhere "
+                  "safe. It is not saved and cannot be recovered.").grid(row=0, column=0, columnspan=3, sticky="w")
+        field = ttk.Entry(box, textvariable=value, width=44, font=("Consolas", 11))
+        field.grid(row=1, column=0, columnspan=3, sticky="ew", pady=12)
+        ttk.Label(box, text="Upload to (leave empty to only save it on this computer)").grid(
+            row=2, column=0, columnspan=3, sticky="w")
+        ttk.Entry(box, textvariable=target, width=44).grid(row=3, column=0, columnspan=3, sticky="ew", pady=(4, 14))
+
+        def copy():
+            root.clipboard_clear()
+            root.clipboard_append(value.get().strip())
+
+        def accept(_=None):
+            try:
+                repository = target.get().strip()
+                place = publish_target(repository) if repository else None
+                page = protect(state["report"], value.get())
+                if repository != load_settings().get("publish_repo", ""):
+                    SETTINGS.write_text(json.dumps({**load_settings(), "publish_repo": repository}, indent=2),
+                                        encoding="utf-8")
+            except (ReportError, OSError) as error:
+                messagebox.showerror("DevContribution", str(error), parent=window)
+                return
+            window.destroy()
+            if place:
+                upload(page, *place)
+            else:
+                status.set(f"Protected page saved: {page}")
+                webbrowser.open(page.parent.as_uri())
+        ttk.Button(box, text="Copy password", command=copy).grid(row=4, column=0, sticky="w")
+        ttk.Button(box, text="Cancel", command=window.destroy).grid(row=4, column=1, sticky="e", padx=8)
+        ttk.Button(box, text="Create page", command=accept).grid(row=4, column=2, sticky="e")
+        window.bind("<Return>", accept)
+        window.bind("<Escape>", lambda _: window.destroy())
+        window.grab_set()
+        field.focus_set()
+
     def ask_token(name, error, attempt):  # runs in the worker; the popup itself opens in the window's thread
         answer = queue.Queue()
         events.put(("token", (name, error, attempt, answer)))
@@ -701,7 +900,7 @@ def run_window():
         for widget in (create, entry, browse, *options):
             widget.configure(state="disabled" if on else "normal")
         cancel.configure(state="normal" if on else "disabled")
-        for widget in (show, where):
+        for widget in (show, where, web):
             widget.configure(state="normal" if state["report"] and not on else "disabled")
         ready = state["report"] and not on and pdf_of(state["report"]).exists()
         show_pdf.configure(state="normal" if ready else "disabled")
@@ -744,6 +943,14 @@ def run_window():
                     state["report"] = value
                     finish(f"Done. Saved in {value.parent}" + ("" if pdf_of(value).exists() else
                            "\nThe PDF could not be created. It needs Microsoft Edge or Google Chrome."))
+                elif kind == "uploaded":
+                    finish(f"Uploaded. It can take a minute or two to appear at {value}")
+                    messagebox.showinfo("DevContribution", f"The protected page is uploaded.\n\n{value}\n\nIt can take a "
+                                        "minute or two to appear. The first time, turn on GitHub Pages in the "
+                                        "repository: Settings > Pages > main > Save.")
+                elif kind == "not uploaded":
+                    finish("The protected page was not uploaded.")
+                    messagebox.showerror("DevContribution", value)
                 elif kind == "stopped":
                     finish("Cancelled.")
                 elif kind == "error":
@@ -793,6 +1000,8 @@ def main():
     parser.add_argument("--include-generated", action="store_true", help="also count generated files")
     parser.add_argument("--existing-by-developer", action="store_true",
                         help="also count the existing lines of each developer (slower)")
+    parser.add_argument("--protect", action="store_true",
+                        help="also make a password-protected page that can be put on a public website")
     parser.add_argument("--out", default=DEFAULT_OUT, help=f"where to save (default: {DEFAULT_OUT})")
     args = parser.parse_args()
     if not is_admin():
@@ -827,6 +1036,16 @@ def main():
     print(f"\nReport: {report}")
     print(f"PDF:    {pdf_of(report)}" if pdf_of(report).exists() else
           "The PDF could not be created. It needs Microsoft Edge or Google Chrome.")
+    if args.protect:
+        import getpass
+        password = getpass.getpass("Password for the protected page (empty to make one): ").strip()
+        if not password:
+            password = new_password()
+            print(f"Password: {password}   (keep it safe, it is not saved)")
+        try:
+            print(f"Protected page: {protect(report, password)}")
+        except ReportError as error:
+            sys.exit(str(error))
 
 
 if __name__ == "__main__":
