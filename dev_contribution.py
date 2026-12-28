@@ -51,6 +51,9 @@ GENERATED = re.compile(
     r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|poetry\.lock|cargo\.lock)$"
     r"|\.(designer|generated|g)\.cs$|modelsnapshot\.cs$|\.min\.(js|css)$|\.(map|log)$"
 )
+# The titles that GitHub and Git give to a merge commit.
+PULL = re.compile(r"Merge pull request #(\d+) from (?:[^/\s]+/)?(\S+)")
+BRANCH = re.compile(r"Merge (?:remote-tracking )?branch(?:es)? '(?:origin/)?([^']+)'")
 # Names too generic to prove that two e-mail addresses are the same person.
 GENERIC_NAMES = {"", "root", "user", "admin", "administrator", "unknown", "developer", "dev", "github", "ubuntu"}
 
@@ -294,6 +297,14 @@ def count_merged(git, folder, sha, skip_generated):
     return [added, deleted]
 
 
+def merge_source(title, sender):
+    """Where a merge commit came from, for example 'pull request #12, new-page, by Ann'; "" if its title does not say."""
+    pull, branch = PULL.match(title), BRANCH.match(title)
+    if pull:
+        return f"pull request #{pull.group(1)}, {pull.group(2)}" + (f", by {sender}" if sender else "")
+    return f"branch {branch.group(1)}" if branch else ""
+
+
 def count_owners(git, folder, revision, files):
     """{commit: lines} - which commit last wrote each existing line. Slow: git checks every file."""
     def one(path):
@@ -323,14 +334,14 @@ def analyse(git, folder, name, branch, revision, skip_generated=True, by_develop
     git.progress("Reading the history...")
     command = ["-C", folder, "-c", "core.quotepath=false", "-c", "log.showSignature=false", "log", revision,
                "--no-diff-merges", "-M", "--numstat", "--date=format:%Y-%m-%d",
-               "--pretty=format:%x1e%H%x1f%aN%x1f%aE%x1f%ad%x1f%P", "--"]
+               "--pretty=format:%x1e%H%x1f%aN%x1f%aE%x1f%ad%x1f%P%x1f%s", "--"]
     people, commits, commit = People(), [], None
     skipped = 0
     for line in git.lines(command):
         if line.startswith("\x1e"):
-            sha, author, email, day, parents = line[1:].split("\x1f")
+            sha, author, email, day, parents, title = line[1:].split("\x1f", 5)
             commit = {"sha": sha, "key": people.add(author, email), "name": author, "email": email, "day": day,
-                      "merge": " " in parents, "added": 0, "deleted": 0, "areas": Counter()}
+                      "merge": " " in parents, "parents": parents.split(), "title": title, "added": 0, "deleted": 0, "areas": Counter()}
             commits.append(commit)
             if len(commits) % 500 == 0:
                 git.progress(f"Reading the history... {len(commits):,} commits")
@@ -361,12 +372,14 @@ def analyse(git, folder, name, branch, revision, skip_generated=True, by_develop
 
     files = count_existing(git, folder, revision, skip_generated)
     owners = count_owners(git, folder, revision, files) if by_developer else {}
-    developers = []
+    developers, last_merges = [], []
+    owner = {c["sha"]: root for root, items in groups.items() for c in items}
     for root, items in groups.items():
         work = [c for c in items if not c["merge"]]
         merges = [c for c in items if c["merge"]]
         # Git lists the newest first, and max() keeps the first of several commits on the same day.
         last_work, last_merge = (max(group, key=lambda c: c["day"], default=None) for group in (work, merges))
+        last_merges.append(last_merge)
         areas, months = Counter(), Counter()
         for c in work:
             areas.update(c["areas"])
@@ -384,6 +397,10 @@ def analyse(git, folder, name, branch, revision, skip_generated=True, by_develop
             "lastMerge": last_merge and [last_merge["day"], *count_merged(git, folder, last_merge["sha"], skip_generated)],
             "months": dict(months), "areas": [[a, n] for a, n in areas.most_common(3) if n],
         })
+    name_of = {root: d["name"] for root, d in zip(groups, developers)}
+    for d, merge in zip(developers, last_merges):
+        if merge:  # its second parent is the newest commit of the branch that was merged
+            d["lastMerge"].append(merge_source(merge["title"], name_of.get(owner.get(merge["parents"][1]))))
     total = {key: sum(d[key] for d in developers) for key in ("commits", "merges", "added", "deleted")}
     total["modified"] = total["added"] + total["deleted"]
     total["existing"] = sum(files.values())

@@ -34,7 +34,7 @@ button:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--bar); o
 .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(310px, 1fr)); gap:16px; margin-top:14px; }
 .card { border:1px solid var(--line); border-radius:8px; padding:16px; min-width:0; }
 .card dl { display:grid; grid-template-columns:auto 1fr; gap:2px 14px; margin:12px 0 0; font-size:14px; }
-.card dt { color:var(--muted); } .card dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.card dt { color:var(--muted); } .card dd { margin:0; white-space:pre-line; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .small { font-size:13px; overflow-wrap:anywhere; }
 svg { display:block; width:100%; height:auto; margin-top:12px; }
 svg text { fill:var(--muted); font-size:12px; } svg line { stroke:var(--line); }
@@ -148,7 +148,7 @@ function columns(counts, top, W, H, who) {
   return s;
 }
 
-const latest = c => c ? `${day(c[0])} (+${num(c[1])}\u00a0\u2212${num(c[2])}\u00a0lines)` : "none";
+const latest = c => c ? `${day(c[0])} (+${num(c[1])}\u00a0\u2212${num(c[2])}\u00a0lines)${c[3] ? `\n(from ${c[3]})` : ""}` : "none";
 const T = D.total, devs = D.developers;
 $("title").textContent = D.repo;
 document.title = D.repo + " - DevContribution";
@@ -216,7 +216,7 @@ for (const text of [
   ...(D.byDeveloper ? ["A developer's existing lines are the lines they were the last to write or change. Reformatting a line also counts as changing it."] : []),
   "Codebase commits are commits with a developer's own changes. All line counts come from these.",
   "Merge commits only join two branches, for example when a pull request is merged or a branch is updated from main. They are counted for the person who did the merge.",
-  "The lines of a last merge commit are what that merge brought into the branch. They are often other people's work and are not in any total.",
+  "The lines of a last merge commit are what that merge brought into the branch. They are often other people's work and are not in any total. The name after a pull request is the author of its newest commit, usually the person who sent it.",
   D.skipGenerated ? `Generated files such as migrations, lock files and build output are left out: ${num(D.skipped)} modified lines.` : "Generated files such as migrations and lock files are included.",
   "Names that share an e-mail address, or addresses that share a name, are counted as one developer. Use aliases.txt to join others.",
   "Commit and line counts show activity. They do not measure the quality or difficulty of the work."
