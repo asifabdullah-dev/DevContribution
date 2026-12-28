@@ -6,7 +6,11 @@ GitHub Developer Contribution Analytics
 
 ![Report with total commits, lines and each developer's share](screenshots/report.png)
 
-*Top of the report for the public repository [octokit/request-action](https://github.com/octokit/request-action).*
+*Top of the report for the public repository [pallets/itsdangerous](https://github.com/pallets/itsdangerous).*
+
+![Table with codebase commits, merge commits, total commits and lines of each developer](screenshots/developers.png)
+
+*Codebase, merge and total commits of each developer (first rows of the table).*
 
 ## Core features
 
