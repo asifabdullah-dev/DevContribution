@@ -148,6 +148,7 @@ function columns(counts, top, W, H, who) {
   return s;
 }
 
+const latest = c => c ? `${day(c[0])} (+${num(c[1])}\u00a0\u2212${num(c[2])}\u00a0lines)` : "none";
 const T = D.total, devs = D.developers;
 $("title").textContent = D.repo;
 document.title = D.repo + " - DevContribution";
@@ -191,7 +192,7 @@ for (const d of devs.slice(0, LIMIT)) {
     ["Codebase commits", `${num(d.commits)} (${pct(d.commitsPct)})`], ["Merge commits", `${num(d.merges)} (${pct(d.mergesPct)})`], ["Total commits", num(d.commits + d.merges)], ["Lines added", num(d.added)], ["Lines deleted", num(d.deleted)],
     ["Lines modified", `${num(d.modified)} (${pct(d.modifiedPct)})`], ["Net lines", num(d.net)],
     ...(D.byDeveloper ? [["Lines existing now", `${num(d.existing)} (${pct(d.existingPct)})`]] : []), ["Active days", num(d.days)],
-    ["First commit", day(d.first)], ["Last commit", day(d.last)],
+    ["First commit", day(d.first)], ["Last codebase commit", latest(d.lastWork)], ["Last merge commit", latest(d.lastMerge)],
     ["Mostly in", d.areas.map(a => a[0]).join(", ") || "none"]]) dl.append(el("dt", k), el("dd", v));
   c.append(dl, columns(d.months, cardTop, 320, 120, d.name));
   $("cards").append(c);
@@ -215,6 +216,7 @@ for (const text of [
   ...(D.byDeveloper ? ["A developer's existing lines are the lines they were the last to write or change. Reformatting a line also counts as changing it."] : []),
   "Codebase commits are commits with a developer's own changes. All line counts come from these.",
   "Merge commits only join two branches, for example when a pull request is merged or a branch is updated from main. They are counted for the person who did the merge.",
+  "The lines of a last merge commit are what that merge brought into the branch. They are often other people's work and are not in any total.",
   D.skipGenerated ? `Generated files such as migrations, lock files and build output are left out: ${num(D.skipped)} modified lines.` : "Generated files such as migrations and lock files are included.",
   "Names that share an e-mail address, or addresses that share a name, are counted as one developer. Use aliases.txt to join others.",
   "Commit and line counts show activity. They do not measure the quality or difficulty of the work."

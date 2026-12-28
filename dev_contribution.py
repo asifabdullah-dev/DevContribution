@@ -283,6 +283,17 @@ def count_existing(git, folder, revision, skip_generated):
     return files
 
 
+def count_merged(git, folder, sha, skip_generated):
+    """[added, deleted] - what a merge commit brought into the branch it was made on."""
+    added = deleted = 0
+    for line in git.lines(["-C", folder, "-c", "core.quotepath=false", "diff", "--numstat", "-M", "--no-ext-diff",
+                           "--no-textconv", sha + "^1", sha, "--"]):
+        plus, minus, path = line.split("\t", 2)
+        if plus != "-" and not (skip_generated and GENERATED.search(new_path(path).lower())):
+            added, deleted = added + int(plus), deleted + int(minus)
+    return [added, deleted]
+
+
 def count_owners(git, folder, revision, files):
     """{commit: lines} - which commit last wrote each existing line. Slow: git checks every file."""
     def one(path):
@@ -353,6 +364,9 @@ def analyse(git, folder, name, branch, revision, skip_generated=True, by_develop
     developers = []
     for root, items in groups.items():
         work = [c for c in items if not c["merge"]]
+        merges = [c for c in items if c["merge"]]
+        # Git lists the newest first, and max() keeps the first of several commits on the same day.
+        last_work, last_merge = (max(group, key=lambda c: c["day"], default=None) for group in (work, merges))
         areas, months = Counter(), Counter()
         for c in work:
             areas.update(c["areas"])
@@ -366,6 +380,8 @@ def analyse(git, folder, name, branch, revision, skip_generated=True, by_develop
             "existing": sum(owners.get(c["sha"], 0) for c in items),
             "days": len({c["day"] for c in work}),
             "first": min(c["day"] for c in items), "last": max(c["day"] for c in items),
+            "lastWork": last_work and [last_work["day"], last_work["added"], last_work["deleted"]],
+            "lastMerge": last_merge and [last_merge["day"], *count_merged(git, folder, last_merge["sha"], skip_generated)],
             "months": dict(months), "areas": [[a, n] for a, n in areas.most_common(3) if n],
         })
     total = {key: sum(d[key] for d in developers) for key in ("commits", "merges", "added", "deleted")}
