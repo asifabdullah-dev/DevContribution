@@ -10,7 +10,7 @@ GitHub Developer Contribution Analytics
 
 ## Core features
 
-- Developer-wise commit statistics
+- Codebase commits, merge commits and total commits for each developer
 - Lines added, deleted and modified
 - Individual contribution percentages
 - Repository-wide analytics

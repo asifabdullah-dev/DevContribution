@@ -18,8 +18,9 @@ h3 { font-size:16px; margin:0; overflow-wrap:anywhere; }
 p { margin:4px 0 0; }
 .muted { color:var(--muted); }
 section { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:20px; margin-top:20px; }
-.tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:16px; }
-.tiles b { display:block; font-size:28px; font-weight:600; line-height:1.2; }
+.tiles { display:grid; grid-template-columns:repeat(4, 1fr); gap:16px; }
+@media (max-width: 640px) { .tiles { grid-template-columns:1fr 1fr; } }
+.tiles b { display:block; font-size:24px; font-weight:600; line-height:1.2; }
 .head { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-bottom:14px; }
 .switch { display:flex; flex-wrap:wrap; gap:6px; }
 button { font:inherit; font-size:14px; color:var(--text); background:none; border:1px solid var(--line); border-radius:6px; padding:4px 12px; cursor:pointer; }
@@ -56,8 +57,9 @@ th:first-child, td:first-child { text-align:left; padding-left:0; } th { color:v
   .print > div, .card, .tiles, tr, #team { break-inside:avoid; }
   .print .row { grid-template-columns:110px 1fr; padding:2px 0; } .print .fill { height:11px; }
   .print .track { padding-right:46px; } .print .track span { margin-right:-46px; }
-  .tiles { grid-template-columns:repeat(3, 1fr); gap:10px; } .tiles b { font-size:21px; }
+  .tiles { grid-template-columns:repeat(4, 1fr); gap:10px; } .tiles b { font-size:21px; }
   .cards { grid-template-columns:1fr 1fr; gap:12px; } .card { padding:12px; } .card dl { font-size:11.5px; }
+  #notes { padding:10px 14px; } #notes p { font-size:10px; line-height:1.35; margin:3px 0 0; }
   .small { font-size:11px; } .scroll { overflow:visible; }
   table { font-size:9.5px; } th, td { padding:4px 4px; } th { white-space:normal; vertical-align:bottom; }
   thead { display:table-header-group; }
@@ -83,10 +85,10 @@ th:first-child, td:first-child { text-align:left; padding-left:0; } th { color:v
     <div id="share" class="screen"></div>
     <div id="shareAll" class="print"></div>
   </section>
-  <section><h2>Commits per month, whole team</h2><div id="team"></div></section>
+  <section><h2>Codebase commits per month, whole team</h2><div id="team"></div></section>
   <section>
     <h2>Each developer</h2>
-    <p class="muted">Charts show commits per month. They all use the same scale, so heights can be compared.</p>
+    <p class="muted">Charts show codebase commits per month. They all use the same scale, so heights can be compared.</p>
     <div class="cards" id="cards"></div>
     <p class="muted" id="more"></p>
   </section>
@@ -128,7 +130,7 @@ function niceTop(max) {
 function columns(counts, top, W, H, who) {
   const left = 38, bottom = 22, up = 8, plot = H - bottom - up, band = (W - left) / D.months.length;
   const total = D.months.reduce((s, m) => s + (counts[m] || 0), 0);
-  const s = svg("svg", {viewBox:`0 0 ${W} ${H}`, role:"img", "aria-label":`Commits per month, ${who}: ${total} in total`});
+  const s = svg("svg", {viewBox:`0 0 ${W} ${H}`, role:"img", "aria-label":`Codebase commits per month, ${who}: ${total} in total`});
   for (const v of [0, top / 2, top]) {
     const y = up + plot * (1 - v / top);
     s.append(svg("line", {x1:left, x2:W, y1:y, y2:y}), svg("text", {x:left - 6, y:y + 4, "text-anchor":"end"}, short(v)));
@@ -150,12 +152,12 @@ const T = D.total, devs = D.developers;
 $("title").textContent = D.repo;
 document.title = D.repo + " - DevContribution";
 $("period").textContent = `${day(D.first)} to ${day(D.last)}, branch "${D.branch}". Created ${D.created}.`;
-for (const [label, value] of [["Commits", T.commits], ["Lines added", T.added], ["Lines deleted", T.deleted], ["Lines modified", T.modified], ["Lines existing now", T.existing], ["Developers", devs.length]]) {
+for (const [label, value] of [["Codebase commits", T.commits], ["Merge commits", T.merges], ["Total commits", T.commits + T.merges], ["Lines added", T.added], ["Lines deleted", T.deleted], ["Lines modified", T.modified], ["Lines existing now", T.existing], ["Developers", devs.length]]) {
   const t = el("div", label, "muted"), b = el("b", num(value)); b.style.color = "var(--text)";
   t.append(b); t.title = num(value); $("tiles").append(t);
 }
 
-const measures = [["commits", "Commits"], ["modified", "Lines modified"], ["added", "Lines added"], ["deleted", "Lines deleted"]];
+const measures = [["commits", "Codebase commits"], ["merges", "Merge commits"], ["modified", "Lines modified"], ["added", "Lines added"], ["deleted", "Lines deleted"]];
 if (D.byDeveloper) measures.push(["existing", "Lines existing now"]);
 function bars(key, label) {
   const rows = [...devs].sort((a, b) => b[key] - a[key]), max = rows[0][key + "Pct"] || 1;
@@ -174,7 +176,7 @@ function share(key, label) {
 }
 for (const [key, label] of measures) { const box = el("div"); box.append(el("h3", label), ...bars(key, label)); $("shareAll").append(box); }
 for (const [key, label] of measures) { const b = el("button", label); b.onclick = () => share(key, label); $("switch").append(b); }
-share("commits", "Commits");
+share("commits", "Codebase commits");
 
 const team = {};
 for (const d of devs) for (const m in d.months) team[m] = (team[m] || 0) + d.months[m];
@@ -186,7 +188,7 @@ for (const d of devs.slice(0, LIMIT)) {
   const others = d.names.filter(n => n !== d.name);
   c.append(el("h3", d.name), el("p", d.emails.join(", ") + (others.length ? ` (also ${others.join(", ")})` : ""), "muted small"));
   for (const [k, v] of [
-    ["Commits", `${num(d.commits)} (${pct(d.commitsPct)})`], ["Lines added", num(d.added)], ["Lines deleted", num(d.deleted)],
+    ["Codebase commits", `${num(d.commits)} (${pct(d.commitsPct)})`], ["Merge commits", `${num(d.merges)} (${pct(d.mergesPct)})`], ["Total commits", num(d.commits + d.merges)], ["Lines added", num(d.added)], ["Lines deleted", num(d.deleted)],
     ["Lines modified", `${num(d.modified)} (${pct(d.modifiedPct)})`], ["Net lines", num(d.net)],
     ...(D.byDeveloper ? [["Lines existing now", `${num(d.existing)} (${pct(d.existingPct)})`]] : []), ["Active days", num(d.days)],
     ["First commit", day(d.first)], ["Last commit", day(d.last)],
@@ -194,14 +196,14 @@ for (const d of devs.slice(0, LIMIT)) {
   c.append(dl, columns(d.months, cardTop, 320, 120, d.name));
   $("cards").append(c);
 }
-if (devs.length > LIMIT) $("more").textContent = `The ${LIMIT} developers with the most commits are shown here. The table below has everyone.`;
+if (devs.length > LIMIT) $("more").textContent = `The ${LIMIT} developers with the most codebase commits are shown here. The table below has everyone.`;
 
 const head = el("tr");
-for (const h of ["Developer", "Commits", "Commits %", "Merges", "Added", "Deleted", "Modified", "Modified %", "Net lines", ...(D.byDeveloper ? ["Existing now", "Existing %"] : []), "Active days"]) head.append(el("th", h));
+for (const h of ["Developer", "Codebase commits", "Codebase %", "Merge commits", "Merge %", "Total commits", "Added", "Deleted", "Modified", "Modified %", "Net lines", ...(D.byDeveloper ? ["Existing now", "Existing %"] : []), "Active days"]) head.append(el("th", h));
 const thead = el("thead"), tbody = el("tbody"); thead.append(head);
 for (const d of devs) {
   const tr = el("tr");
-  for (const v of [d.name, num(d.commits), pct(d.commitsPct), num(d.merges), num(d.added), num(d.deleted), num(d.modified), pct(d.modifiedPct), num(d.net), ...(D.byDeveloper ? [num(d.existing), pct(d.existingPct)] : []), num(d.days)]) tr.append(el("td", v));
+  for (const v of [d.name, num(d.commits), pct(d.commitsPct), num(d.merges), pct(d.mergesPct), num(d.commits + d.merges), num(d.added), num(d.deleted), num(d.modified), pct(d.modifiedPct), num(d.net), ...(D.byDeveloper ? [num(d.existing), pct(d.existingPct)] : []), num(d.days)]) tr.append(el("td", v));
   tbody.append(tr);
 }
 $("table").append(thead, tbody);
@@ -211,7 +213,8 @@ for (const text of [
   "Lines existing now is counted from the files in the newest commit of this branch. It can differ from added minus deleted, because the same change can reach the branch in more than one commit and merges can change lines too.",
   "Net lines is added minus deleted. For a developer it is not the number of their lines that still exist.",
   ...(D.byDeveloper ? ["A developer's existing lines are the lines they were the last to write or change. Reformatting a line also counts as changing it."] : []),
-  `Merge commits (${num(T.merges)}) are not in the commit or line totals.`,
+  "Codebase commits are commits with a developer's own changes. All line counts come from these.",
+  "Merge commits only join two branches, for example when a pull request is merged or a branch is updated from main. They are counted for the person who did the merge.",
   D.skipGenerated ? `Generated files such as migrations, lock files and build output are left out: ${num(D.skipped)} modified lines.` : "Generated files such as migrations and lock files are included.",
   "Names that share an e-mail address, or addresses that share a name, are counted as one developer. Use aliases.txt to join others.",
   "Commit and line counts show activity. They do not measure the quality or difficulty of the work."

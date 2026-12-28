@@ -374,7 +374,7 @@ def analyse(git, folder, name, branch, revision, skip_generated=True, by_develop
     for d in developers:
         d["modified"] = d["added"] + d["deleted"]
         d["net"] = d["added"] - d["deleted"]
-        for key in ("commits", "added", "deleted", "modified", "existing"):
+        for key in ("commits", "merges", "added", "deleted", "modified", "existing"):
             d[key + "Pct"] = round(100 * d[key] / total[key], 2) if total[key] else 0
     developers.sort(key=lambda d: (-d["commits"], -d["modified"], d["name"].lower()))
 
@@ -464,25 +464,26 @@ def write_report(data, out_root):
     total, developers = data["total"], data["developers"]
     extra = data["byDeveloper"]  # the optional column with existing lines per developer
     totals = ("Summary", ["Statistic", "Value"], [
-        ["Repository", data["repo"]], ["Branch", data["branch"]], ["Commits (without merges)", total["commits"]],
-        ["Merge commits", total["merges"]], ["Lines added", total["added"]], ["Lines deleted", total["deleted"]],
+        ["Repository", data["repo"]], ["Branch", data["branch"]], ["Codebase commits", total["commits"]],
+        ["Merge commits", total["merges"]],
+        ["Total commits", total["commits"] + total["merges"]], ["Lines added", total["added"]], ["Lines deleted", total["deleted"]],
         ["Lines modified (added + deleted)", total["modified"]],
         ["Lines existing now", total["existing"]], ["Developers", len(developers)],
         ["First commit", data["first"]], ["Last commit", data["last"]],
         ["Generated-file lines left out", data["skipped"]]])
     contributions = ("Developers",
-              ["Developer", "Emails", "Commits", "Merge commits", "Lines added", "Lines deleted", "Lines modified",
+              ["Developer", "Emails", "Codebase commits", "Merge commits", "Total commits", "Lines added", "Lines deleted", "Lines modified",
                "Net lines (added - deleted)", "Active days", "First commit", "Last commit",
                *(["Lines existing now"] if extra else [])],
-              [[d["name"], "; ".join(d["emails"]), d["commits"], d["merges"], d["added"], d["deleted"],
+              [[d["name"], "; ".join(d["emails"]), d["commits"], d["merges"], d["commits"] + d["merges"], d["added"], d["deleted"],
                 d["modified"], d["net"], d["days"], d["first"], d["last"],
                 *([d["existing"]] if extra else [])] for d in developers])
     percentages = ("Contribution %",
-              ["Developer", "Commits %", "Lines added %", "Lines deleted %", "Lines modified %",
+              ["Developer", "Codebase commits %", "Merge commits %", "Lines added %", "Lines deleted %", "Lines modified %",
                *(["Lines existing now %"] if extra else [])],
-              [[d["name"], d["commitsPct"], d["addedPct"], d["deletedPct"], d["modifiedPct"],
+              [[d["name"], d["commitsPct"], d["mergesPct"], d["addedPct"], d["deletedPct"], d["modifiedPct"],
                 *([d["existingPct"]] if extra else [])] for d in developers])
-    activity = ("Commits per month", ["Developer", *data["months"]],
+    activity = ("Codebase commits per month", ["Developer", *data["months"]],
                 [[d["name"], *(d["months"].get(m, 0) for m in data["months"])] for d in developers])
     for file, (_, header, rows) in (("total_repository_statistics.csv", totals),
                                     ("developer_contributions.csv", contributions),
@@ -519,7 +520,7 @@ def make_pdf(report, pdf):
     try:
         subprocess.run([browser, "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",
                         "--do-not-de-elevate",  # as administrator, the browser would otherwise restart itself
-                        f"--user-data-dir={profile}", "--no-pdf-header-footer", f"--print-to-pdf={pdf}",
+                        f"--user-data-dir={profile}", "--no-pdf-header-footer", f"--print-to-pdf={pdf.resolve()}",
                         report.resolve().as_uri()],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=90, creationflags=NO_WINDOW)
