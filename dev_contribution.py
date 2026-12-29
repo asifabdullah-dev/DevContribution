@@ -33,6 +33,8 @@ import tempfile
 import threading
 import time
 import unicodedata
+import urllib.error
+import urllib.request
 import webbrowser
 import zipfile
 from collections import Counter, defaultdict
@@ -569,6 +571,7 @@ def make_pdf(report, pdf):
 
 
 SETTINGS = HERE / "settings.json"
+PASSWORDS = HERE / "passwords.json"  # encrypted by Windows, and never uploaded (.gitignore)
 PROTECTED_MARK = "<p>This report is protected.</p>"  # how to recognise our own page
 MIN_PASSWORD = 12  # the page is public, so anyone can keep guessing: short passwords would be found
 
@@ -639,6 +642,81 @@ def protect(report, password):
     template = (HERE / "protected_template.html").read_text(encoding="utf-8")
     page.write_text(template.replace("/*BOX*/null", json.dumps(box)), encoding="utf-8")
     return page
+
+
+def windows_secret(data, lock):
+    """Encrypt (lock) or decrypt with the key of this Windows account (DPAPI)."""
+    if os.name != "nt":
+        raise ReportError("Passwords can only be saved on Windows.")
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
+    crypt, kernel = ctypes.WinDLL("crypt32"), ctypes.WinDLL("kernel32")
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    call = crypt.CryptProtectData if lock else crypt.CryptUnprotectData
+    call.argtypes = [ctypes.c_void_p] * 5 + [wintypes.DWORD, ctypes.c_void_p]
+    buffer = ctypes.create_string_buffer(data, len(data))
+    source, result = Blob(len(data), ctypes.addressof(buffer)), Blob()
+    if not call(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):  # 1: never show a popup
+        raise ReportError("Windows could not open the saved passwords. They belong to the Windows account that saved them.")
+    try:
+        return ctypes.string_at(result.data, result.size)
+    finally:
+        kernel.LocalFree(result.data)
+
+
+def load_passwords():
+    """[{date, repo, link, salt, password}], the newest first."""
+    if not PASSWORDS.exists():
+        return []
+    try:
+        return json.loads(windows_secret(base64.b64decode(json.loads(PASSWORDS.read_text(encoding="utf-8"))["box"]), False))
+    except (ValueError, KeyError, TypeError):
+        raise ReportError(f"The saved passwords cannot be read:\n{PASSWORDS}") from None
+
+
+def store_passwords(items):
+    box = base64.b64encode(windows_secret(json.dumps(items).encode(), True)).decode()
+    draft = PASSWORDS.with_suffix(".tmp")  # replaced in one step, so that a crash cannot damage the old file
+    draft.write_text(json.dumps({"box": box}), encoding="utf-8")
+    os.replace(draft, PASSWORDS)
+
+
+def remember(password, page_text, report_text, link):
+    """Keep the password of a protected page, so that it can be looked up later."""
+    salt, repo = read_box(page_text)["salt"], re.search(r'const D = \{"repo": ("(?:[^"\\]|\\.)*")', report_text)
+    item = {"date": datetime.now().strftime("%Y-%m-%d %H:%M"), "repo": json.loads(repo.group(1)) if repo else "report",
+            "link": link, "salt": salt, "password": password.strip()}
+    store_passwords([item] + [old for old in load_passwords() if old["salt"] != salt])
+
+
+def read_box(page_text):
+    """The encrypted part of a protected page."""
+    match = re.search(r"const box = (\{.*?\});", page_text)
+    if not match:
+        raise ReportError("That address does not have a protected report.")
+    return json.loads(match.group(1))
+
+
+def unlock(page_text, password):
+    """The report inside a protected page, or None if the password is not right."""
+    box = read_box(page_text)
+    salt, nonce, data = (base64.b64decode(box[name]) for name in ("salt", "iv", "data"))
+    key = hashlib.pbkdf2_hmac("sha256", unicodedata.normalize("NFC", password.strip()).encode(), salt, box["rounds"], 32)
+    # In GCM, encrypting twice gives the text back. The tag at the end only fits with the right key.
+    text = encrypt(key, nonce, data[:-16])[:-16]
+    return text.decode("utf-8") if secrets.compare_digest(encrypt(key, nonce, text), data) else None
+
+
+def online_page(link):
+    try:
+        request = urllib.request.Request(f"{link}?v={int(time.time())}", headers={"User-Agent": "DevContribution"})
+        with urllib.request.urlopen(request, timeout=20) as reply:
+            return reply.read().decode("utf-8", "replace")
+    except OSError as error:
+        raise ReportError(f"The online page could not be opened:\n{link}\n{error}") from None
 
 
 def load_settings():
@@ -830,8 +908,10 @@ def run_window():
     where = ttk.Button(buttons, text="Open folder (Excel, CSV)", state="disabled",
                        command=lambda: webbrowser.open(state["report"].parent.as_uri()))
     web = ttk.Button(buttons, text="Protected page...", state="disabled", command=lambda: protect_popup())
+    saved = ttk.Button(buttons, text="Saved passwords...", command=lambda: passwords_popup())
     for i, button in enumerate((create, cancel, show, show_pdf, where, web)):
         button.grid(row=0, column=i, padx=(0, 8))
+    saved.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
     bar = ttk.Progressbar(frame, mode="indeterminate")
     bar.grid(row=7, column=0, columnspan=2, sticky="ew")
     ttk.Label(frame, textvariable=status, wraplength=620).grid(row=8, column=0, columnspan=2, sticky="w", pady=(8, 0))
@@ -888,8 +968,8 @@ def run_window():
         box = ttk.Frame(window, padding=20)
         box.grid()
         ttk.Label(box, wraplength=440, text="This makes an encrypted copy of the HTML report and uploads it to the "
-                  "GitHub repository below. You need write access to that repository. Only people with the password can read it.\n\nKeep the password somewhere "
-                  "safe. It is not saved and cannot be recovered.").grid(row=0, column=0, columnspan=3, sticky="w")
+                  "GitHub repository below. You need write access to that repository. Only people with the password can read it.\n\nThe password is saved on "
+                  "this computer, encrypted for your Windows account. To see it again, use Saved passwords.").grid(row=0, column=0, columnspan=3, sticky="w")
         field = ttk.Entry(box, textvariable=value, width=44, font=("Consolas", 11))
         field.grid(row=1, column=0, columnspan=3, sticky="ew", pady=12)
         ttk.Label(box, text="Upload to (leave empty to only save it on this computer)").grid(
@@ -905,6 +985,8 @@ def run_window():
                 repository = target.get().strip()
                 place = publish_target(repository) if repository else None
                 page = protect(state["report"], value.get())
+                remember(value.get(), page.read_text(encoding="utf-8"), state["report"].read_text(encoding="utf-8"),
+                         place[2] if place else "")
                 if repository != load_settings().get("publish_repo", ""):
                     SETTINGS.write_text(json.dumps({**load_settings(), "publish_repo": repository}, indent=2),
                                         encoding="utf-8")
@@ -924,6 +1006,115 @@ def run_window():
         window.bind("<Escape>", lambda _: window.destroy())
         window.grab_set()
         field.focus_set()
+
+    def passwords_popup():
+        try:
+            items = load_passwords()
+        except (ReportError, OSError) as error:
+            messagebox.showerror("DevContribution", str(error))
+            return
+        window, typed, answer = tk.Toplevel(root), tk.StringVar(), tk.StringVar()
+        window.title("Saved passwords")
+        window.resizable(False, False)
+        window.transient(root)
+        box = ttk.Frame(window, padding=20)
+        box.grid()
+        ttk.Label(box, text="Every upload has its own password. Only the one marked \"Online now\" opens the online page.").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 10))
+        table = ttk.Treeview(box, columns=("date", "repo", "state", "password"), show="headings", height=7, selectmode="browse")
+        for name, title, width in (("date", "Created", 150), ("repo", "Report", 290), ("state", "Page", 150),
+                                   ("password", "Password", 230)):
+            table.heading(name, text=title, anchor="w")
+            table.column(name, width=width, anchor="w")
+        table.grid(row=1, column=0, columnspan=4, sticky="ew")
+        shown, online = set(), {}  # online: {link: salt of the page that is there now, or None if it did not open}
+
+        def fill():
+            chosen = table.selection()
+            table.delete(*table.get_children())
+            for item in items:
+                page = ("Not uploaded" if not item["link"] else "Checking..." if item["link"] not in online else
+                        "Unknown (offline?)" if online[item["link"]] is None else
+                        "Online now" if online[item["link"]] == item["salt"] else "Not online")
+                table.insert("", "end", iid=item["salt"], values=(
+                    item["date"], item["repo"], page, item["password"] if item["salt"] in shown else "\u2022" * 12))
+            keep = [i for i in chosen if table.exists(i)] or [i["salt"] for i in items[:1]]
+            table.selection_set(keep)
+
+        def later(action):  # a worker may not touch the window itself
+            events.put(("call", lambda: action() if window.winfo_exists() else None))
+
+        def look():
+            for link in {item["link"] for item in items if item["link"]}:
+                try:
+                    salt = read_box(online_page(link))["salt"]
+                except ReportError:
+                    salt = None
+                later(lambda link=link, salt=salt: (online.update({link: salt}), fill()))
+
+        def selected():
+            return next((item for item in items if item["salt"] in table.selection()), None)
+
+        def show_one():
+            if selected():
+                shown.symmetric_difference_update({selected()["salt"]})
+                fill()
+
+        def copy_one():
+            if selected():
+                root.clipboard_clear()
+                root.clipboard_append(selected()["password"])
+                answer.set("Copied.")
+
+        def check(_=None):
+            password, repository = typed.get().strip(), load_settings().get("publish_repo", "")
+            if not password or str(check_button.cget("state")) == "disabled":
+                return
+            if not repository:
+                answer.set("No page has been uploaded yet.")
+                return
+            answer.set("Checking the online page...")
+            check_button.configure(state="disabled")
+
+            def work():
+                try:
+                    link = publish_target(repository)[2]
+                    page = online_page(link)
+                    report, salt = unlock(page, password), read_box(page)["salt"]
+                    text = "That password is not right for the page that is online now."
+                    if report is not None:
+                        text = "Right. This password opens the page that is online now."
+                        if all(item["salt"] != salt for item in load_passwords()):
+                            remember(password, page, report, link)
+                            text += " It is now saved in the list."
+                except Exception as error:  # shown, not swallowed
+                    text, report = str(error), None
+
+                def finish_check():
+                    answer.set(text)
+                    check_button.configure(state="normal")
+                    if report is not None:
+                        items[:] = load_passwords()
+                        online[link] = salt
+                        fill()
+                later(finish_check)
+            threading.Thread(target=work, daemon=True).start()
+        ttk.Button(box, text="Show or hide", command=show_one).grid(row=2, column=0, sticky="w", pady=(10, 0))
+        ttk.Button(box, text="Copy password", command=copy_one).grid(row=2, column=1, sticky="w", padx=8, pady=(10, 0))
+        ttk.Label(box, text="Check a password against the online page").grid(row=3, column=0, columnspan=4, sticky="w", pady=(20, 4))
+        field = ttk.Entry(box, textvariable=typed, width=44, font=("Consolas", 11))
+        field.grid(row=4, column=0, columnspan=3, sticky="w")
+        check_button = ttk.Button(box, text="Check", command=check)
+        check_button.grid(row=4, column=3, sticky="w", padx=8)
+        ttk.Label(box, textvariable=answer, wraplength=700).grid(row=5, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        ttk.Button(box, text="Close", command=window.destroy).grid(row=6, column=3, sticky="e", pady=(10, 0))
+        box.columnconfigure(3, weight=1)
+        field.bind("<Return>", check)
+        window.bind("<Escape>", lambda _: window.destroy())
+        fill()
+        window.grab_set()
+        field.focus_set()
+        threading.Thread(target=look, daemon=True).start()
 
     def ask_token(name, error, attempt):  # runs in the worker; the popup itself opens in the window's thread
         answer = queue.Queue()
@@ -970,6 +1161,8 @@ def run_window():
                 kind, value = events.get_nowait()
                 if kind == "status":
                     status.set(value)
+                elif kind == "call":
+                    value()
                 elif kind == "token":
                     name, error, attempt, answer = value
                     answer.put(token_popup(name, error, attempt))
@@ -1075,10 +1268,13 @@ def main():
         password = getpass.getpass("Password for the protected page (empty to make one): ").strip()
         if not password:
             password = new_password()
-            print(f"Password: {password}   (keep it safe, it is not saved)")
+            print(f"Password: {password}")
         try:
-            print(f"Protected page: {protect(report, password)}")
-        except ReportError as error:
+            page = protect(report, password)
+            print(f"Protected page: {page}")
+            remember(password, page.read_text(encoding="utf-8"), report.read_text(encoding="utf-8"), "")
+            print("The password is saved. To see it again, open the window and click Saved passwords.")
+        except (ReportError, OSError) as error:
             sys.exit(str(error))
 
 

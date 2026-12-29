@@ -21,6 +21,8 @@ GitHub Developer Contribution Analytics
 - Developer activity comparison
 - CSV, Excel and PDF reports
 - Password-protected web page of a report (AES-256, opened in the browser), uploaded to GitHub Pages
+- Saved passwords: look up the password of an earlier upload, or check whether a password opens the online page. They
+  stay on your computer, encrypted for your Windows account
 
 ## The app
 
