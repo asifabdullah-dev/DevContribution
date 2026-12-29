@@ -17,6 +17,9 @@ label { display:block; margin:20px 0 6px; }
 input, button { width:100%; font:inherit; padding:10px 12px; border-radius:6px; border:1px solid var(--line); }
 input { background:var(--page); color:var(--text); }
 button { margin-top:12px; background:var(--text); color:var(--surface); cursor:pointer; } button:disabled { opacity:.6; cursor:default; }
+.field { position:relative; } .field input { padding-right:48px; } input::-ms-reveal { display:none; }
+#eye { position:absolute; right:1px; top:1px; bottom:1px; width:44px; margin:0; padding:0; border:0; background:none; color:var(--muted); display:grid; place-items:center; }
+#eye svg { width:22px; height:22px; stroke-linejoin:round; } #eye[aria-pressed=true] .slash { display:none; }
 #message { min-height:24px; margin-top:12px; color:var(--text); }
 </style>
 </head>
@@ -26,7 +29,10 @@ button { margin-top:12px; background:var(--text); color:var(--surface); cursor:p
   <h1>DevContribution</h1>
   <p>This report is protected.</p>
   <label for="password">Password</label>
-  <input id="password" type="password" autocomplete="current-password" required autofocus>
+  <div class="field">
+    <input id="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required autofocus>
+    <button id="eye" type="button" aria-label="Show password" aria-pressed="false" title="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg></button>
+  </div>
   <button id="open">Open report</button>
   <p id="message" role="alert"></p>
 </form>
@@ -35,6 +41,13 @@ button { margin-top:12px; background:var(--text); color:var(--surface); cursor:p
   const box = /*BOX*/null;
   const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
   const get = id => document.getElementById(id);
+  get("eye").addEventListener("click", () => {
+    const show = get("password").type === "password";
+    get("password").type = show ? "text" : "password";
+    get("eye").setAttribute("aria-pressed", show);
+    get("eye").title = show ? "Hide password" : "Show password";
+    get("password").focus();
+  });
   get("form").addEventListener("submit", async event => {
     event.preventDefault();
     get("open").disabled = true;
