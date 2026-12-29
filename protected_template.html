@@ -41,6 +41,14 @@ button { margin-top:12px; background:var(--text); color:var(--surface); cursor:p
   const box = /*BOX*/null;
   const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
   const get = id => document.getElementById(id);
+  // A browser can keep an older upload for some minutes, and that one needs an older password: load the newest.
+  if (location.protocol === "https:" || location.hostname === "127.0.0.1") {
+    fetch(location.href, {cache:"reload"}).then(answer => answer.ok ? answer.text() : box.salt).then(text => {
+      if (text.includes(box.salt) || sessionStorage.getItem("old") === box.salt) return;
+      sessionStorage.setItem("old", box.salt);  // at most once for each old copy
+      location.reload();
+    }).catch(() => {});
+  }
   get("eye").addEventListener("click", () => {
     const show = get("password").type === "password";
     get("password").type = show ? "text" : "password";
